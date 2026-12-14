@@ -29,6 +29,7 @@
     photos: [],         // data URLs (compressed JPEG)
     dupMatches: {},     // barcode -> matches[]
     submitting: false,
+    edit: null,         // {id, photoCount, status} while editing a request from My requests
   };
 
   // ---------- small helpers ----------
@@ -77,11 +78,43 @@
   }
 
   // ---------- station / profile ----------
+  // ---------- pick lists: closing ----------
+  function closeButton(onClose) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'close'; b.textContent = '✕ Close · បិទ';
+    b.addEventListener('click', function (e) { e.stopPropagation(); onClose(); });
+    return b;
+  }
+  function exactMatch(list, text) {
+    text = text.trim().toLowerCase();
+    if (!text) return '';
+    for (var i = 0; i < list.length; i++) if (list[i].toLowerCase() === text) return list[i];
+    return '';
+  }
+  // Closing keeps what was chosen; if the typed text is exactly a list item, that item is chosen.
+  function closeStationList() {
+    if ($('#stationList').hidden) return;
+    $('#stationList').hidden = true;
+    if (!state.station && !state.stationIsOther) {
+      var m = exactMatch(state.stations, $('#stationSearch').value);
+      if (m) chooseStation(m, false);
+    }
+  }
+  function closeVendorList() {
+    if ($('#vendorList').hidden) return;
+    $('#vendorList').hidden = true;
+    if (!state.vendorChosen && $('#vendorOtherWrap').hidden) {
+      var m = exactMatch(state.vendors, $('#vendorSearch').value);
+      if (m) chooseVendor(m, false);
+    }
+  }
+
   function renderStationList() {
     var q = $('#stationSearch').value.trim().toLowerCase();
     var list = $('#stationList');
     var matches = state.stations.filter(function (s) { return !q || s.toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
     list.innerHTML = '';
+    list.appendChild(closeButton(closeStationList));
     matches.forEach(function (s) {
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = s;
@@ -116,6 +149,7 @@
     var list = $('#vendorList');
     var matches = state.vendors.filter(function (v) { return !q || v.toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
     list.innerHTML = '';
+    list.appendChild(closeButton(closeVendorList));
     matches.forEach(function (v) {
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = v;
@@ -454,7 +488,7 @@
 
   // ---------- draft (photos are not saved: too big for localStorage) ----------
   function saveDraft() {
-    var d = { reqType: isUpdate() ? 'Update' : 'New', hasPack: hasPack(), barcode: $('#barcode').value, noBarcode: $('#noBarcode').checked,
+    var d = { edit: state.edit, reqType: isUpdate() ? 'Update' : 'New', hasPack: hasPack(), barcode: $('#barcode').value, noBarcode: $('#noBarcode').checked,
       dealerName: $('#dealerName').value, dealerPosition: $('#dealerPosition').value, hasPack2: hasPack2(), dealerPhone: $('#dealerPhone').value,
       station: state.station, stationIsOther: state.stationIsOther, stationOther: $('#stationOther').value };
     PRODUCT_FIELDS.forEach(function (n) { d[n] = field(n).value; });
@@ -470,6 +504,7 @@
     $('#packFields').hidden = !d.hasPack;
     showPack2(!!d.hasPack2);
     showVendor(d.supplierName);
+    if (d.edit && d.edit.id) { state.edit = d.edit; showFormInfo('edit'); }
     field('currency').value = 'USD';
     if (!field('unitType').value) field('unitType').value = 'Unit';
     form.querySelector('input[name="reqType"][value="' + (d.reqType === 'Update' ? 'Update' : 'New') + '"]').checked = true;
@@ -493,6 +528,7 @@
     showMsg($('#barcodeMsg'), ''); showMsg($('#packBarcodeMsg'), ''); showMsg($('#pack2BarcodeMsg'), ''); showMsg($('#formError'), '');
     state.photos = []; renderPhotos();
     $$('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
+    state.edit = null; showFormInfo(null);
     lsDel(DRAFT_KEY);
   }
 
@@ -550,7 +586,8 @@
         bad(field('costPrice'), 'Enter the new cost or selling price · សូមបញ្ចូលតម្លៃដើម ឬតម្លៃលក់ថ្មី');
       }
     }
-    if (state.photos.length < CFG.MIN_PHOTOS) errors.push({ el: $('#photoGrid'), msg: 'Add at least ' + CFG.MIN_PHOTOS + ' photo · បន្ថែមរូបថតយ៉ាងហោចណាស់ ' + CFG.MIN_PHOTOS });
+    var minPhotos = state.edit && state.edit.photoCount > 0 ? 0 : CFG.MIN_PHOTOS;
+    if (state.photos.length < minPhotos) errors.push({ el: $('#photoGrid'), msg: 'Add at least ' + CFG.MIN_PHOTOS + ' photo · បន្ថែមរូបថតយ៉ាងហោចណាស់ ' + CFG.MIN_PHOTOS });
 
     var out = {
       errors: errors,
@@ -584,7 +621,8 @@
     if (!inTelegram) { alertBox('Please open this form from the Telegram bot. · សូមបើកតាម Telegram bot'); return; }
 
     var upd = v.product.requestType === 'Update';
-    var matches = upd ? [] : state.dupMatches[v.product.barcode] || [];
+    var editId = state.edit ? state.edit.id : '';
+    var matches = (upd ? [] : state.dupMatches[v.product.barcode] || []).filter(function (m) { return !editId || m.indexOf('Request ' + editId + ':') < 0; });
     var go = matches.length
       ? confirmBox('This barcode already exists as:\n' + matches.join('\n') + '\n\nContinue? · បន្តទៀតទេ?')
       : Promise.resolve(true);
@@ -594,13 +632,14 @@
       busy(true, 'Sending… · កំពុងផ្ញើ');
       if (tg.MainButton) tg.MainButton.showProgress(false);
       var photos = state.photos.map(function (d) { return d.slice(d.indexOf(',') + 1); });
-      return api('submit', { dealer: v.dealer, product: v.product, photos: photos }).then(function (r) {
+      return api('submit', { dealer: v.dealer, product: v.product, photos: photos, editId: editId }).then(function (r) {
         lsSet(PROFILE_KEY, v.dealer);
         showProfile(v.dealer);
         resetProductForm();
         haptic('success');
         $('#doneId').textContent = '#' + r.id;
-        $('#doneNote').textContent = r.duplicate ? 'Note: barcode already existed — the team will check. · បាកូដមានរួចហើយ ក្រុមការងារនឹងពិនិត្យ' : '';
+        $('#doneNote').textContent = r.edited ? 'Changes saved. It is back in the queue for review. · បានរក្សាទុក ហើយកំពុងរង់ចាំការពិនិត្យម្តងទៀត'
+          : r.duplicate ? 'Note: barcode already existed — the team will check. · បាកូដមានរួចហើយ ក្រុមការងារនឹងពិនិត្យ' : '';
         form.hidden = true; $('#doneScreen').hidden = false;
         if (tg.MainButton) tg.MainButton.hide();
         window.scrollTo(0, 0);
@@ -642,13 +681,88 @@
         card.appendChild(top);
         card.appendChild(el('div', '', (q.name || '—') + (q.size && q.name.toLowerCase().indexOf(q.size.toLowerCase()) < 0 ? ' ' + q.size : '')));
         card.appendChild(el('div', 'muted small', q.date + ' · ' + (q.barcode === 'NONE' ? 'No barcode · គ្មានបាកូដ' : q.barcode)));
-        if (q.note) card.appendChild(el('div', 'msg warn', '💬 ' + q.note));
+        if (q.note) {
+          card.appendChild(el('div', 'msg ' + (q.status === 'Rejected' ? 'error' : 'warn') + ' note-box',
+            '💬 Note from the product team · កំណត់ចំណាំពីក្រុមការងារ:\n' + q.note));
+        }
+        if (q.status === 'Rejected' && q.editable) {
+          card.appendChild(el('div', 'muted small', 'Tap ✏️ Edit to fix it and send it again. · ចុច ✏️ កែ ដើម្បីកែ ហើយផ្ញើម្តងទៀត'));
+        }
+        var actions = el('div', 'req-actions');
+        var copyBtn = el('button', 'btn secondary', '📄 Copy · ចម្លង');
+        copyBtn.type = 'button';
+        copyBtn.addEventListener('click', function () { openInForm(q, false); });
+        actions.appendChild(copyBtn);
+        if (q.editable) {
+          var editBtn = el('button', 'btn secondary', '✏️ Edit · កែ');
+          editBtn.type = 'button';
+          editBtn.addEventListener('click', function () { openInForm(q, true); });
+          actions.appendChild(editBtn);
+        }
+        card.appendChild(actions);
         list.appendChild(card);
       });
     }).catch(function (err) {
       list.innerHTML = '';
       list.appendChild(el('div', 'msg error', 'Could not load: ' + err.message + ' · មិនអាចផ្ទុកបាន'));
     });
+  }
+  /** Copy (new request) or Edit (same request id) from My requests. */
+  function openInForm(q, asEdit) {
+    var go = hasFormData() ? confirmBox('This replaces what is in the form now. Continue? · នេះនឹងជំនួសទិន្នន័យក្នុងទម្រង់ បន្តទេ?') : Promise.resolve(true);
+    go.then(function (ok) {
+      if (!ok) return;
+      fillForm(q.fields || {}, q.type);
+      state.edit = asEdit ? { id: q.id, photoCount: q.photoCount, status: q.status } : null;
+      state.copiedFrom = asEdit ? '' : q.id;
+      showFormInfo(asEdit ? 'edit' : 'copy');
+      saveDraft();
+      myReturnTo = form;
+      closeMy();
+      haptic('success');
+    });
+  }
+  function hasFormData() {
+    return !!($('#barcode').value || $('#noBarcode').checked || state.photos.length ||
+      PRODUCT_FIELDS.some(function (n) { return n !== 'currency' && n !== 'unitType' && val(n); }));
+  }
+  function fillForm(f, type) {
+    resetProductForm();
+    form.querySelector('input[name="reqType"][value="' + (type === 'Update' ? 'Update' : 'New') + '"]').checked = true;
+    var none = f.barcode === 'NONE';
+    $('#noBarcode').checked = none; $('#barcode').disabled = none; $('#barcode').value = none ? '' : (f.barcode || '');
+    PRODUCT_FIELDS.forEach(function (n) { if (f[n] != null && f[n] !== '' && n !== 'supplierName') field(n).value = f[n]; });
+    field('currency').value = 'USD';
+    if (!field('unitType').value) field('unitType').value = 'Unit'; // older rows: Bottle, Can, ...
+    form.querySelector('input[name="hasPack"][value="' + (f.hasPack ? 'yes' : 'no') + '"]').checked = true;
+    $('#packFields').hidden = !f.hasPack;
+    showPack2(!!f.hasPack2);
+    showVendor(f.supplierName || '');
+    applyMode();
+    if ($('#packBarcode').value) onBarcodeInput('packBarcode', 'packBarcodeMsg');
+    if ($('#pack2Barcode').value) onBarcodeInput('pack2Barcode', 'pack2BarcodeMsg');
+  }
+  /** Banner at the top of the form: editing #id, copied from #id, or nothing. */
+  function showFormInfo(kind) {
+    var box = $('#formInfo'), note = $('#editPhotoNote');
+    note.hidden = true;
+    if (kind === 'edit' && state.edit) {
+      box.className = 'msg warn form-info';
+      $('#formInfoText').textContent = '✏️ Editing #' + state.edit.id + '. Sending saves the changes to the same request. · កំពុងកែ #' + state.edit.id;
+      $('#formInfoClose').textContent = '✕ Cancel editing · បោះបង់ការកែ';
+      if (state.edit.photoCount > 0) {
+        note.textContent = 'This request already has ' + state.edit.photoCount + ' photo(s). Add more only if needed. · សំណើនេះមានរូបថតរួចហើយ ' + state.edit.photoCount;
+        note.hidden = false;
+      }
+    } else if (kind === 'copy' && state.copiedFrom) {
+      box.className = 'msg ok form-info';
+      $('#formInfoText').textContent = '📄 Copied from #' + state.copiedFrom + '. Change what is different and add photos. · បានចម្លងពី #' + state.copiedFrom;
+      $('#formInfoClose').textContent = '✕ Hide · លាក់';
+    } else {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
   }
   function openMy() {
     myReturnTo = $('#doneScreen').hidden ? form : $('#doneScreen');
@@ -688,6 +802,17 @@
 
     // Station search
     $('#stationSearch').addEventListener('focus', renderStationList);
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!$('#stationList').contains(t) && t !== $('#stationSearch')) closeStationList();
+      if (!$('#vendorList').contains(t) && t !== $('#vendorSearch')) closeVendorList();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        if (e.target === $('#stationSearch')) { e.preventDefault(); closeStationList(); e.target.blur(); }
+        if (e.target === $('#vendorSearch')) { e.preventDefault(); closeVendorList(); e.target.blur(); }
+      }
+    });
     $('#vendorSearch').addEventListener('focus', renderVendorList);
     $('#vendorSearch').addEventListener('input', function () {
       state.vendorChosen = ''; $('#vendorOtherWrap').hidden = true; setVendorValue(); renderVendorList();
@@ -742,6 +867,12 @@
 
     // My requests
     $$('[data-open-my]').forEach(function (b) { b.addEventListener('click', openMy); });
+    $('#formInfoClose').addEventListener('click', function () {
+      if (!state.edit) { state.copiedFrom = ''; showFormInfo(null); return; }
+      confirmBox('Stop editing #' + state.edit.id + ' and clear the form? · បោះបង់ការកែ?').then(function (ok) {
+        if (ok) { resetProductForm(); window.scrollTo(0, 0); }
+      });
+    });
     $('#myBack').addEventListener('click', closeMy);
     $('#myRefresh').addEventListener('click', loadMyRequests);
     if (inTelegram && tg.BackButton) tg.BackButton.onClick(closeMy);
