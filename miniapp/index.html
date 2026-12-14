@@ -134,8 +134,7 @@
       <p class="muted small">Front, back, barcode, label, carton · មុខ ក្រោយ បាកូដ ស្លាក កេស</p>
       <div id="photoGrid" class="photo-grid"></div>
       <div class="row-gap">
-        <label class="btn secondary">📷 Camera · កាមេរ៉ា
-          <input id="photoCamera" type="file" accept="image/*" capture="environment" hidden></label>
+        <button type="button" id="photoCameraBtn" class="btn secondary">📷 Camera · កាមេរ៉ា</button>
         <label class="btn secondary">🖼️ Gallery · វិចិត្រសាល
           <input id="photoGallery" type="file" accept="image/*" multiple hidden></label>
       </div>
@@ -167,6 +166,19 @@
       <button type="button" id="scanClose" class="btn secondary">✕ Close · បិទ</button>
     </div>
   </div>
+
+  <!-- Live camera for product photos -->
+  <div id="photoCam" class="scanner" hidden>
+    <video id="photoCamVideo" playsinline muted autoplay></video>
+    <div class="cam-count" id="photoCamCount"></div>
+    <div class="scan-bar">
+      <button type="button" id="photoCamClose" class="btn secondary">✓ Done · រួចរាល់</button>
+      <button type="button" id="photoCamShutter" class="shutter" aria-label="Take photo"></button>
+      <span class="cam-spacer"></span>
+    </div>
+  </div>
+  <!-- Fallback when the live camera can't start: the phone's own picker -->
+  <input id="photoCamera" type="file" accept="image/*" capture="environment" hidden>
 
   <!-- Hidden input for "photo of barcode" -->
   <input id="barcodePhotoInput" type="file" accept="image/*" capture="environment" hidden>
