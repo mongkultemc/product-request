@@ -13,6 +13,16 @@
   <div id="banner" class="banner" hidden></div>
 
   <main id="formScreen">
+    <button type="button" class="btn secondary block my-btn" data-open-my>📋 My requests · សំណើរបស់ខ្ញុំ</button>
+
+    <!-- 0. New product or update an existing one -->
+    <section class="card">
+      <div class="seg">
+        <label><input type="radio" name="reqType" value="New" checked> ➕ New product · ផលិតផលថ្មី</label>
+        <label><input type="radio" name="reqType" value="Update"> 💲 Price update · កែប្រែតម្លៃ</label>
+      </div>
+      <p class="muted small only-update">Scan the product barcode, enter the product name and supplier, then the new price. · ស្កេនបាកូដផលិតផល បញ្ចូលឈ្មោះផលិតផល និងអ្នកផ្គត់ផ្គង់ រួចបញ្ចូលតម្លៃថ្មី</p>
+    </section>
     <!-- 1. Station + dealer -->
     <section class="card" id="profileCard">
       <div id="profileView" hidden>
@@ -66,21 +76,21 @@
       <h2>Product · ផលិតផល</h2>
       <label class="field"><span>Product name (English) · ឈ្មោះផលិតផល (អង់គ្លេស) <b class="req">*</b></span>
         <input name="nameEn" type="text" maxlength="120"></label>
-      <label class="field"><span>Product name (Khmer) · ឈ្មោះផលិតផល (ខ្មែរ)</span>
+      <label class="field only-new"><span>Product name (Khmer) · ឈ្មោះផលិតផល (ខ្មែរ)</span>
         <input name="nameKh" type="text" maxlength="120"></label>
-      <div class="grid2">
+      <div class="grid2 only-new">
         <label class="field"><span>Brand · ម៉ាក</span><input name="brand" type="text" maxlength="60"></label>
         <label class="field"><span>Size · ទំហំ</span><input name="size" type="text" maxlength="30" placeholder="330ml, 500g"></label>
       </div>
-      <div class="grid2">
-        <label class="field"><span>Product type · ប្រភេទ <b class="req">*</b></span>
+      <div class="grid2 only-new">
+        <label class="field"><span>Product type · ប្រភេទ <i class="muted">optional · មិនចាំបាច់</i></span>
           <select name="productType" data-options="PRODUCT_TYPES"></select></label>
         <label class="field"><span>Storage · ការរក្សាទុក</span>
           <select name="storage" data-options="STORAGE_TYPES"></select></label>
       </div>
       <div class="grid2">
         <label class="field"><span>Supplier name · អ្នកផ្គត់ផ្គង់</span><input name="supplierName" type="text" maxlength="80"></label>
-        <label class="field"><span>Supplier phone · ទូរស័ព្ទអ្នកផ្គត់ផ្គង់</span><input name="supplierPhone" type="tel" maxlength="20" inputmode="tel"></label>
+        <label class="field only-new"><span>Supplier phone · ទូរស័ព្ទអ្នកផ្គត់ផ្គង់</span><input name="supplierPhone" type="tel" maxlength="20" inputmode="tel"></label>
       </div>
     </section>
 
@@ -88,15 +98,15 @@
     <section class="card">
       <h2>Unit &amp; price · ឯកតា និងតម្លៃ</h2>
       <div class="grid2">
-        <label class="field"><span>Unit · ឯកតា</span>
+        <label class="field only-new"><span>Unit · ឯកតា</span>
           <select name="unitType" data-options="UNIT_TYPES"></select></label>
         <label class="field"><span>Currency · រូបិយប័ណ្ណ <b class="req">*</b></span>
           <select name="currency"><option value="USD">USD $</option><option value="KHR">KHR ៛</option></select></label>
       </div>
       <div class="grid2">
-        <label class="field"><span>Cost price · តម្លៃដើម <b class="req">*</b></span>
+        <label class="field"><span>Cost price · តម្លៃដើម <b class="req only-new">*</b></span>
           <input name="costPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
-        <label class="field"><span>Selling price incl. VAT · តម្លៃលក់ (រួមអាករ) <b class="req">*</b></span>
+        <label class="field"><span>Requested selling price incl. VAT · តម្លៃលក់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="sellPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
       </div>
     </section>
@@ -123,14 +133,14 @@
           <button type="button" class="icon-btn" data-scan-photo="packBarcode">🖼️</button>
         </div>
         <div id="packBarcodeMsg" class="msg" hidden></div>
-        <label class="field"><span>Pack selling price incl. VAT · តម្លៃលក់កញ្ចប់ (រួមអាករ) <b class="req">*</b></span>
+        <label class="field"><span>Requested pack selling price incl. VAT · តម្លៃលក់កញ្ចប់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="packSellPrice" type="text" inputmode="decimal"></label>
       </div>
     </section>
 
-    <!-- 6. Photos -->
-    <section class="card">
-      <h2>Photos · រូបថត <b class="req">*</b></h2>
+    <!-- 6. Photos (new products only) -->
+    <section class="card only-new">
+      <h2>Photos · រូបថត <b class="req only-new">*</b></h2>
       <p class="muted small">Front, back, barcode, label, carton · មុខ ក្រោយ បាកូដ ស្លាក កេស</p>
       <div id="photoGrid" class="photo-grid"></div>
       <div class="row-gap">
@@ -153,8 +163,19 @@
       <div id="doneId" class="strong big-id"></div>
       <p id="doneNote" class="muted small"></p>
       <button type="button" id="addAnotherBtn" class="btn primary block">➕ Add another product · បន្ថែមផលិតផលមួយទៀត</button>
+      <button type="button" class="btn secondary block" data-open-my>📋 My requests · សំណើរបស់ខ្ញុំ</button>
       <button type="button" id="closeBtn" class="btn secondary block">Close · បិទ</button>
     </section>
+  </main>
+
+  <!-- My requests screen -->
+  <main id="myScreen" hidden>
+    <div class="row-between my-head">
+      <button type="button" class="link" id="myBack">← Back · ត្រឡប់</button>
+      <button type="button" class="link" id="myRefresh">↻ Refresh · ផ្ទុកឡើងវិញ</button>
+    </div>
+    <h2>My requests · សំណើរបស់ខ្ញុំ</h2>
+    <div id="myList"></div>
   </main>
 
   <!-- Live scanner overlay -->
