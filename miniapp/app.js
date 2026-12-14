@@ -327,6 +327,51 @@
       alertBox('One photo could not be read. · រូបថតមួយមិនអាចអានបាន');
     }).then(function () { busy(false); renderPhotos(); });
   }
+  // Live camera for product photos. Telegram's in-app browser often ignores
+  // capture="environment" and opens the file picker, so we use our own camera.
+  var PhotoCam = { stream: null };
+  function photoCamCount() {
+    $('#photoCamCount').textContent = state.photos.length + ' / ' + CFG.MAX_PHOTOS + ' photos · រូប';
+  }
+  function openPhotoCam() {
+    if (state.photos.length >= CFG.MAX_PHOTOS) {
+      alertBox('Maximum ' + CFG.MAX_PHOTOS + ' photos · អតិបរមា ' + CFG.MAX_PHOTOS + ' រូប');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#photoCamera').click(); return; }
+    $('#photoCam').hidden = false; photoCamCount();
+    var video = $('#photoCamVideo');
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+    }).then(function (stream) {
+      if ($('#photoCam').hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      PhotoCam.stream = stream; video.srcObject = stream;
+      return video.play();
+    }).catch(function (err) {
+      closePhotoCam();
+      alertBox('Camera error: ' + (err && err.message ? err.message : err) +
+        '\nUse 🖼️ Gallery instead. · កាមេរ៉ាមិនដំណើរការ សូមប្រើវិចិត្រសាល');
+    });
+  }
+  function takePhoto() {
+    var video = $('#photoCamVideo');
+    var w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return; // camera not ready yet
+    var s = Math.min(1, CFG.PHOTO_MAX_SIDE / Math.max(w, h));
+    var c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    state.photos.push(c.toDataURL('image/jpeg', CFG.PHOTO_QUALITY));
+    haptic('success');
+    video.classList.remove('cam-flash'); void video.offsetWidth; video.classList.add('cam-flash');
+    renderPhotos(); photoCamCount();
+    if (state.photos.length >= CFG.MAX_PHOTOS) closePhotoCam();
+  }
+  function closePhotoCam() {
+    if (PhotoCam.stream) { PhotoCam.stream.getTracks().forEach(function (t) { t.stop(); }); PhotoCam.stream = null; }
+    $('#photoCamVideo').srcObject = null;
+    $('#photoCam').hidden = true;
+  }
   function renderPhotos() {
     var grid = $('#photoGrid');
     grid.innerHTML = '';
@@ -505,7 +550,11 @@
     });
     $('#barcodePhotoInput').addEventListener('change', function () { if (this.files[0]) decodeFromFile(this.files[0]); this.value = ''; });
     $('#scanClose').addEventListener('click', closeScanner);
-    document.addEventListener('visibilitychange', function () { if (document.hidden && Scanner.active) closeScanner(); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) return;
+      if (Scanner.active) closeScanner();
+      if (!$('#photoCam').hidden) closePhotoCam();
+    });
 
     // Pack toggle
     $$('input[name="hasPack"]').forEach(function (r) {
@@ -513,6 +562,9 @@
     });
 
     // Photos
+    $('#photoCameraBtn').addEventListener('click', openPhotoCam);
+    $('#photoCamShutter').addEventListener('click', takePhoto);
+    $('#photoCamClose').addEventListener('click', closePhotoCam);
     ['#photoCamera', '#photoGallery'].forEach(function (id) {
       $(id).addEventListener('change', function () { addPhotos(this.files); this.value = ''; });
     });
