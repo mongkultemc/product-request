@@ -21,7 +21,7 @@
         <label><input type="radio" name="reqType" value="New" checked> ➕ New product · ផលិតផលថ្មី</label>
         <label><input type="radio" name="reqType" value="Update"> 💲 Price update · កែប្រែតម្លៃ</label>
       </div>
-      <p class="muted small only-update">Scan the product barcode, enter the product name and Supplier/Vendor, then the new price. · ស្កេនបាកូដផលិតផល បញ្ចូលឈ្មោះផលិតផល និងអ្នកផ្គត់ផ្គង់/អ្នកលក់ រួចបញ្ចូលតម្លៃថ្មី</p>
+      <p class="muted small only-update">Scan the product barcode, enter the product name and Supplier/Vendor, the current price and the new price, and add photos. · ស្កេនបាកូដផលិតផល បញ្ចូលឈ្មោះផលិតផល អ្នកផ្គត់ផ្គង់/អ្នកលក់ តម្លៃបច្ចុប្បន្ន និងតម្លៃថ្មី ហើយថតរូប</p>
     </section>
     <!-- 1. Station + dealer -->
     <section class="card" id="profileCard">
@@ -96,20 +96,30 @@
         <label class="field"><span>Storage · ការរក្សាទុក</span>
           <select name="storage" data-options="STORAGE_TYPES"></select></label>
       </div>
-      <label class="field"><span>Supplier/Vendor name · ឈ្មោះអ្នកផ្គត់ផ្គង់/អ្នកលក់</span><input name="supplierName" type="text" maxlength="80"></label>
+      <label class="field"><span>Supplier/Vendor name · ឈ្មោះអ្នកផ្គត់ផ្គង់/អ្នកលក់ <b class="req">*</b></span>
+        <input id="vendorSearch" type="search" autocomplete="off" placeholder="Type to search · វាយដើម្បីស្វែងរក"></label>
+      <input type="hidden" name="supplierName">
+      <div id="vendorList" class="pick-list" hidden></div>
+      <label class="field" id="vendorOtherWrap" hidden>
+        <span>New vendor name · ឈ្មោះអ្នកលក់ថ្មី <b class="req">*</b></span>
+        <input id="vendorOther" type="text" maxlength="80">
+      </label>
+      <p class="muted small">Not in the list? Choose "➕ New vendor" to request it, or choose WHOLESALE. · មិនមានក្នុងបញ្ជី? ជ្រើសរើស "➕ អ្នកលក់ថ្មី" ដើម្បីស្នើ ឬជ្រើសរើស WHOLESALE</p>
     </section>
 
     <!-- 4. Unit and price -->
     <section class="card">
       <h2>Unit &amp; price · ឯកតា និងតម្លៃ</h2>
-      <label class="field only-new"><span>Sold by · លក់ជា <b class="req">*</b></span>
+      <label class="field"><span>Sold by · លក់ជា <b class="req">*</b></span>
         <select name="unitType" data-options="UNIT_TYPES" data-no-blank></select></label>
       <input type="hidden" name="currency" value="USD">
       <p class="muted small">All prices in US dollars ($) · តម្លៃទាំងអស់ជាដុល្លារ ($)</p>
+      <label class="field only-update"><span>Current selling price incl. VAT ($) · តម្លៃលក់បច្ចុប្បន្ន (រួមអាករ) <b class="req">*</b></span>
+        <input name="currentPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
       <div class="grid2">
-        <label class="field"><span>Cost price ($) · តម្លៃដើម <b class="req only-new">*</b></span>
+        <label class="field"><span><span class="only-update">New </span>Cost price ($) · តម្លៃដើម<span class="only-update">ថ្មី</span> <b class="req only-new">*</b></span>
           <input name="costPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
-        <label class="field"><span>Requested selling price incl. VAT ($) · តម្លៃលក់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+        <label class="field"><span><span class="only-new">Requested selling price incl. VAT ($) · តម្លៃលក់ដែលស្នើ (រួមអាករ)</span><span class="only-update">New selling price incl. VAT ($) · តម្លៃលក់ថ្មី (រួមអាករ)</span> <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="sellPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
       </div>
     </section>
@@ -136,7 +146,9 @@
           <button type="button" class="icon-btn" data-scan-photo="packBarcode">🖼️</button>
         </div>
         <div id="packBarcodeMsg" class="msg" hidden></div>
-        <label class="field"><span>Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+        <label class="field only-update"><span>Current Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសបច្ចុប្បន្ន (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+          <input name="packCurrentPrice" type="text" inputmode="decimal"></label>
+        <label class="field"><span><span class="only-new">Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ)</span><span class="only-update">New Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសថ្មី (រួមអាករ)</span> <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="packSellPrice" type="text" inputmode="decimal"></label>
 
         <!-- Second UM (e.g. Unit → Pack → Carton) -->
@@ -158,16 +170,18 @@
             <button type="button" class="icon-btn" data-scan-photo="pack2Barcode">🖼️</button>
           </div>
           <div id="pack2BarcodeMsg" class="msg" hidden></div>
-          <label class="field"><span>Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+          <label class="field only-update"><span>Current Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសបច្ចុប្បន្ន (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+            <input name="pack2CurrentPrice" type="text" inputmode="decimal"></label>
+          <label class="field"><span><span class="only-new">Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ)</span><span class="only-update">New Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសថ្មី (រួមអាករ)</span> <i class="muted">optional · មិនចាំបាច់</i></span>
             <input name="pack2SellPrice" type="text" inputmode="decimal"></label>
         </div>
         <button type="button" class="btn secondary block" id="pack2Add">➕ Add another Pack/Carton · បន្ថែមកញ្ចប់/កេសមួយទៀត</button>
       </div>
     </section>
 
-    <!-- 6. Photos (new products only) -->
-    <section class="card only-new">
-      <h2>Photos · រូបថត <b class="req only-new">*</b></h2>
+    <!-- 6. Photos -->
+    <section class="card">
+      <h2>Photos · រូបថត <b class="req">*</b></h2>
       <p class="muted small">Front, back, barcode, invoice from Supplier/Vendor · មុខ ក្រោយ បាកូដ វិក្កយបត្រពីអ្នកផ្គត់ផ្គង់/អ្នកលក់</p>
       <div id="photoGrid" class="photo-grid"></div>
       <div class="row-gap">
