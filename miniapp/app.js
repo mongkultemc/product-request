@@ -9,10 +9,11 @@
 
   var DRAFT_KEY = 'pr_draft_v1';
   var PROFILE_KEY = 'pr_profile_v1';
-  var PRODUCT_FIELDS = ['nameEn', 'nameKh', 'brand', 'size', 'productType', 'storage', 'supplierName', 'supplierPhone',
-    'unitType', 'currency', 'costPrice', 'sellPrice', 'packType', 'unitsPerPack', 'packBarcode', 'packSellPrice'];
+  var PRODUCT_FIELDS = ['nameEn', 'nameKh', 'brand', 'size', 'productType', 'storage', 'supplierName',
+    'unitType', 'currency', 'costPrice', 'sellPrice', 'packType', 'unitsPerPack', 'packBarcode', 'packSellPrice',
+    'pack2Type', 'pack2Units', 'pack2Barcode', 'pack2SellPrice'];
   // Fields hidden (and not sent) in Price update mode
-  var NEW_ONLY_FIELDS = ['nameKh', 'brand', 'size', 'productType', 'storage', 'supplierPhone', 'unitType'];
+  var NEW_ONLY_FIELDS = ['nameKh', 'brand', 'size', 'productType', 'storage', 'unitType'];
 
   var $ = function (sel) { return document.querySelector(sel); };
   var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
@@ -35,6 +36,8 @@
   function field(name) { return form.querySelector('[name="' + name + '"]'); }
   function val(name) { var el = field(name); return el ? String(el.value || '').trim() : ''; }
   function isUpdate() { var r = form.querySelector('input[name="reqType"]:checked'); return !!r && r.value === 'Update'; }
+  function hasPack2() { return hasPack() && !$('#pack2Wrap').hidden; }
+  function showPack2(on) { $('#pack2Wrap').hidden = !on; $('#pack2Add').hidden = !!on; }
   function hasPack() { var r = form.querySelector('input[name="hasPack"]:checked'); return !!r && r.value === 'yes'; }
   function showMsg(el, text, kind) { el.textContent = text; el.className = 'msg ' + (kind || ''); el.hidden = !text; }
   function alertBox(text) { if (inTelegram && tg.showAlert) tg.showAlert(text); else window.alert(text); }
@@ -64,7 +67,8 @@
   function fillSelects() {
     $$('select[data-options]').forEach(function (sel) {
       var opts = CFG[sel.getAttribute('data-options')] || [];
-      sel.innerHTML = '<option value="">— choose · ជ្រើសរើស —</option>' + opts.map(function (o) {
+      var blank = sel.hasAttribute('data-no-blank') ? '' : '<option value="">— choose · ជ្រើសរើស —</option>';
+      sel.innerHTML = blank + opts.map(function (o) {
         return '<option value="' + o[0] + '">' + o[0] + ' · ' + o[1] + '</option>';
       }).join('');
     });
@@ -104,15 +108,16 @@
   }
   function showProfile(p) {
     state.profile = p;
-    var complete = p && p.station && p.name && p.phone;
+    var complete = p && p.station && p.name && p.position && p.phone;
     $('#profileView').hidden = !complete;
     $('#profileEdit').hidden = !!complete;
     if (complete) {
       $('#profileStation').textContent = p.station;
-      $('#profileWho').textContent = p.name + ' · ' + p.phone;
+      $('#profileWho').textContent = p.name + ' · ' + p.position + ' · ' + p.phone;
     }
     if (p) {
       $('#dealerName').value = p.name || '';
+      $('#dealerPosition').value = p.position || '';
       $('#dealerPhone').value = p.phone || '';
       if (p.station) {
         var other = p.station.indexOf('Other: ') === 0;
@@ -125,7 +130,7 @@
   }
   function currentDealer() {
     if (!$('#profileEdit').hidden) {
-      return { name: $('#dealerName').value.trim(), phone: $('#dealerPhone').value.trim(), station: currentStation() };
+      return { name: $('#dealerName').value.trim(), position: $('#dealerPosition').value.trim(), phone: $('#dealerPhone').value.trim(), station: currentStation() };
     }
     return state.profile;
   }
@@ -402,7 +407,7 @@
   // ---------- draft (photos are not saved: too big for localStorage) ----------
   function saveDraft() {
     var d = { reqType: isUpdate() ? 'Update' : 'New', hasPack: hasPack(), barcode: $('#barcode').value, noBarcode: $('#noBarcode').checked,
-      dealerName: $('#dealerName').value, dealerPhone: $('#dealerPhone').value,
+      dealerName: $('#dealerName').value, dealerPosition: $('#dealerPosition').value, hasPack2: hasPack2(), dealerPhone: $('#dealerPhone').value,
       station: state.station, stationIsOther: state.stationIsOther, stationOther: $('#stationOther').value };
     PRODUCT_FIELDS.forEach(function (n) { d[n] = field(n).value; });
     lsSet(DRAFT_KEY, d);
@@ -415,9 +420,13 @@
     $('#noBarcode').checked = !!d.noBarcode; $('#barcode').disabled = !!d.noBarcode;
     form.querySelector('input[name="hasPack"][value="' + (d.hasPack ? 'yes' : 'no') + '"]').checked = true;
     $('#packFields').hidden = !d.hasPack;
+    showPack2(!!d.hasPack2);
+    field('currency').value = 'USD';
+    if (!field('unitType').value) field('unitType').value = 'Unit';
     form.querySelector('input[name="reqType"][value="' + (d.reqType === 'Update' ? 'Update' : 'New') + '"]').checked = true;
     if (!$('#profileEdit').hidden) {
       if (d.dealerName) $('#dealerName').value = d.dealerName;
+      if (d.dealerPosition) $('#dealerPosition').value = d.dealerPosition;
       if (d.dealerPhone) $('#dealerPhone').value = d.dealerPhone;
       if (d.station || d.stationIsOther) {
         state.station = d.station || ''; state.stationIsOther = !!d.stationIsOther;
@@ -429,10 +438,10 @@
     if ($('#barcode').value) onBarcodeInput('barcode', 'barcodeMsg');
   }
   function resetProductForm() {
-    PRODUCT_FIELDS.forEach(function (n) { var el = field(n); el.value = el.tagName === 'SELECT' && n === 'currency' ? 'USD' : ''; });
+    PRODUCT_FIELDS.forEach(function (n) { field(n).value = n === 'currency' ? 'USD' : n === 'unitType' ? 'Unit' : ''; });
     $('#barcode').value = ''; $('#barcode').disabled = false; $('#noBarcode').checked = false;
-    form.querySelector('input[name="hasPack"][value="no"]').checked = true; $('#packFields').hidden = true;
-    showMsg($('#barcodeMsg'), ''); showMsg($('#packBarcodeMsg'), ''); showMsg($('#formError'), '');
+    form.querySelector('input[name="hasPack"][value="no"]').checked = true; $('#packFields').hidden = true; showPack2(false);
+    showMsg($('#barcodeMsg'), ''); showMsg($('#packBarcodeMsg'), ''); showMsg($('#pack2BarcodeMsg'), ''); showMsg($('#formError'), '');
     state.photos = []; renderPhotos();
     $$('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
     lsDel(DRAFT_KEY);
@@ -447,6 +456,7 @@
     var dealer = currentDealer() || {};
     if (!dealer.station) bad(state.stationIsOther ? $('#stationOther') : $('#stationSearch'), 'Choose your station · ជ្រើសរើសស្ថានីយ');
     if (!dealer.name) bad($('#dealerName'), 'Enter your name · បញ្ចូលឈ្មោះ');
+    if (!dealer.position) bad($('#dealerPosition'), 'Enter your position · បញ្ចូលតួនាទី');
     if (!dealer.phone || !/^[+\d][\d\s-]{5,}$/.test(dealer.phone)) bad($('#dealerPhone'), 'Enter a valid phone · បញ្ចូលលេខទូរស័ព្ទ');
 
     var upd = isUpdate();
@@ -459,20 +469,28 @@
     if (cost !== '' && !(cost > 0)) bad(field('costPrice'), 'Cost price must be a number above 0 · តម្លៃដើមត្រូវធំជាង ០');
     if (sell !== '' && !(sell > 0)) bad(field('sellPrice'), 'Requested selling price must be a number above 0 · តម្លៃលក់ដែលស្នើត្រូវធំជាង ០');
 
-    var pack = null;
-    if (hasPack()) {
-      var units = val('unitsPerPack');
-      var packBarcode = BC.normalizeBarcode(val('packBarcode'));
-      var packSell = val('packSellPrice') === '' ? '' : parseNum(val('packSellPrice'));
-      if (!val('packType')) bad(field('packType'), 'Choose pack type · ជ្រើសរើសប្រភេទកញ្ចប់');
-      if (!/^\d+$/.test(units) || parseInt(units, 10) <= 1) bad(field('unitsPerPack'), 'Units per pack must be a whole number above 1 · ចំនួនត្រូវធំជាង ១');
-      if (packBarcode && !/^\d{8,14}$/.test(packBarcode)) bad(field('packBarcode'), 'Pack barcode must be 8–14 digits · បាកូដកញ្ចប់ ៨–១៤ ខ្ទង់');
-      if (packSell !== '' && !(packSell > 0)) bad(field('packSellPrice'), 'Requested pack selling price must be a number above 0 · តម្លៃលក់កញ្ចប់ដែលស្នើត្រូវធំជាង ០');
-      if (packBarcode && packBarcode === barcode) bad(field('packBarcode'), 'Pack barcode is the same as the unit barcode · បាកូដកញ្ចប់ដូចបាកូដឯកតា');
-      pack = { packType: val('packType'), unitsPerPack: parseInt(units, 10), packBarcode: packBarcode, packSellPrice: packSell };
+    // Pack/Carton UMs. Field names: [type, units, barcode, price]
+    var unitType = val('unitType') || 'Unit';
+    function readPack(names) {
+      var units = val(names[1]);
+      var pb = BC.normalizeBarcode(val(names[2]));
+      var ps = val(names[3]) === '' ? '' : parseNum(val(names[3]));
+      if (!val(names[0])) bad(field(names[0]), 'Choose Pack or Carton · ជ្រើសរើសកញ្ចប់ ឬកេស');
+      else if (val(names[0]) === unitType) bad(field(names[0]), 'Pack/Carton must be different from "Sold by" · ត្រូវខុសពី "លក់ជា"');
+      if (!/^\d+$/.test(units) || parseInt(units, 10) <= 1) bad(field(names[1]), 'Units per Pack/Carton must be a whole number above 1 · ចំនួនត្រូវធំជាង ១');
+      if (pb && !/^\d{8,14}$/.test(pb)) bad(field(names[2]), 'Pack/Carton barcode must be 8–14 digits · បាកូដកញ្ចប់/កេស ៨–១៤ ខ្ទង់');
+      if (pb && pb === barcode) bad(field(names[2]), 'Pack/Carton barcode is the same as the unit barcode · បាកូដកញ្ចប់/កេសដូចបាកូដឯកតា');
+      if (ps !== '' && !(ps > 0)) bad(field(names[3]), 'Requested Pack/Carton selling price must be a number above 0 · តម្លៃលក់កញ្ចប់/កេសត្រូវធំជាង ០');
+      return { packType: val(names[0]), unitsPerPack: parseInt(units, 10), packBarcode: pb, packSellPrice: ps };
+    }
+    var pack = hasPack() ? readPack(['packType', 'unitsPerPack', 'packBarcode', 'packSellPrice']) : null;
+    var pack2 = hasPack2() ? readPack(['pack2Type', 'pack2Units', 'pack2Barcode', 'pack2SellPrice']) : null;
+    if (pack && pack2) {
+      if (pack.packType && pack.packType === pack2.packType) bad(field('pack2Type'), 'The 2nd Pack/Carton must be a different type · ប្រភេទត្រូវខុសគ្នា');
+      if (pack.packBarcode && pack.packBarcode === pack2.packBarcode) bad(field('pack2Barcode'), 'Both Pack/Carton barcodes are the same · បាកូដដូចគ្នា');
     }
     if (upd) {
-      if (cost === '' && sell === '' && !(pack && pack.packSellPrice !== '')) {
+      if (cost === '' && sell === '' && !(pack && pack.packSellPrice !== '') && !(pack2 && pack2.packSellPrice !== '')) {
         bad(field('costPrice'), 'Enter the new cost or selling price · សូមបញ្ចូលតម្លៃដើម ឬតម្លៃលក់ថ្មី');
       }
     }
@@ -484,10 +502,12 @@
       product: {
         requestType: upd ? 'Update' : 'New',
         barcode: barcode, nameEn: val('nameEn'), nameKh: val('nameKh'), brand: val('brand'), size: val('size'),
-        productType: val('productType'), storage: val('storage'), supplierName: val('supplierName'), supplierPhone: val('supplierPhone'),
-        unitType: val('unitType'), currency: val('currency'), costPrice: cost, sellPrice: sell, hasPack: !!pack,
+        productType: val('productType'), storage: val('storage'), supplierName: val('supplierName'),
+        unitType: unitType, currency: 'USD', costPrice: cost, sellPrice: sell, hasPack: !!pack,
         packType: pack ? pack.packType : '', unitsPerPack: pack ? pack.unitsPerPack : '', packBarcode: pack ? pack.packBarcode : '',
         packSellPrice: pack ? pack.packSellPrice : '',
+        hasPack2: !!pack2, pack2Type: pack2 ? pack2.packType : '', pack2Units: pack2 ? pack2.unitsPerPack : '',
+        pack2Barcode: pack2 ? pack2.packBarcode : '', pack2SellPrice: pack2 ? pack2.packSellPrice : '',
       },
     };
     if (upd) NEW_ONLY_FIELDS.forEach(function (n) { out.product[n] = ''; });
@@ -593,6 +613,7 @@
   // ---------- wiring ----------
   function init() {
     fillSelects();
+    field('unitType').value = 'Unit';
     if (tg) {
       tg.ready(); tg.expand();
       if (tg.MainButton && inTelegram) {
@@ -616,6 +637,12 @@
     // Barcode
     $('#barcode').addEventListener('input', function () { onBarcodeInput('barcode', 'barcodeMsg'); });
     $('#packBarcode').addEventListener('input', function () { onBarcodeInput('packBarcode', 'packBarcodeMsg'); });
+    $('#pack2Barcode').addEventListener('input', function () { onBarcodeInput('pack2Barcode', 'pack2BarcodeMsg'); });
+    $('#pack2Add').addEventListener('click', function () { showPack2(true); saveDraft(); field('pack2Type').focus(); });
+    $('#pack2Remove').addEventListener('click', function () {
+      ['pack2Type', 'pack2Units', 'pack2Barcode', 'pack2SellPrice'].forEach(function (n) { field(n).value = ''; });
+      showMsg($('#pack2BarcodeMsg'), ''); showPack2(false); saveDraft();
+    });
     $$('input[name="reqType"]').forEach(function (r) { r.addEventListener('change', function () { applyMode(); saveDraft(); }); });
     $('#noBarcode').addEventListener('change', function () {
       $('#barcode').disabled = this.checked;
