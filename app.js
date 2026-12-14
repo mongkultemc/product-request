@@ -1,0 +1,605 @@
+/* Telegram Product Request — Mini App front end. */
+(function () {
+  'use strict';
+
+  var CFG = window.APP_CONFIG;
+  var BC = window.Barcode;
+  var tg = window.Telegram && window.Telegram.WebApp;
+  var inTelegram = !!(tg && tg.initData);
+
+  var DRAFT_KEY = 'pr_draft_v1';
+  var PROFILE_KEY = 'pr_profile_v1';
+  var PRODUCT_FIELDS = ['nameEn', 'nameKh', 'brand', 'size', 'productType', 'storage', 'supplierName', 'supplierPhone',
+    'unitType', 'currency', 'costPrice', 'sellPrice', 'packType', 'unitsPerPack', 'packBarcode', 'packSellPrice'];
+
+  var $ = function (sel) { return document.querySelector(sel); };
+  var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+  var form = $('#formScreen');
+
+  var state = {
+    stations: [],
+    station: '',        // chosen station from the list
+    stationIsOther: false,
+    profile: null,      // {name, phone, station}
+    photos: [],         // data URLs (compressed JPEG)
+    dupMatches: {},     // barcode -> matches[]
+    submitting: false,
+  };
+
+  // ---------- small helpers ----------
+  function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  function field(name) { return form.querySelector('[name="' + name + '"]'); }
+  function val(name) { var el = field(name); return el ? String(el.value || '').trim() : ''; }
+  function hasPack() { var r = form.querySelector('input[name="hasPack"]:checked'); return !!r && r.value === 'yes'; }
+  function showMsg(el, text, kind) { el.textContent = text; el.className = 'msg ' + (kind || ''); el.hidden = !text; }
+  function alertBox(text) { if (inTelegram && tg.showAlert) tg.showAlert(text); else window.alert(text); }
+  function confirmBox(text) {
+    return new Promise(function (resolve) {
+      if (inTelegram && tg.showConfirm) tg.showConfirm(text, function (ok) { resolve(!!ok); });
+      else resolve(window.confirm(text));
+    });
+  }
+  function haptic(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) { /* not in Telegram */ } }
+  function busy(on, text) { $('#busy').hidden = !on; $('#busyText').textContent = text || ''; }
+  function parseNum(s) { s = String(s || '').replace(/,/g, '').trim(); if (!/^\d*\.?\d+$/.test(s)) return NaN; return parseFloat(s); }
+
+  // ---------- API ----------
+  function api(action, data) {
+    if (!CFG.APPS_SCRIPT_URL || CFG.APPS_SCRIPT_URL.indexOf('PASTE') === 0) {
+      return Promise.reject(new Error('APPS_SCRIPT_URL is not set in config.js'));
+    }
+    var payload = Object.assign({ action: action, initData: inTelegram ? tg.initData : '' }, data || {});
+    // No Content-Type header on purpose: text/plain avoids a CORS preflight that Apps Script can't answer.
+    return fetch(CFG.APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify(payload) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || 'Server error'); return j; });
+  }
+
+  // ---------- dropdowns ----------
+  function fillSelects() {
+    $$('select[data-options]').forEach(function (sel) {
+      var opts = CFG[sel.getAttribute('data-options')] || [];
+      sel.innerHTML = '<option value="">— choose · ជ្រើសរើស —</option>' + opts.map(function (o) {
+        return '<option value="' + o[0] + '">' + o[0] + ' · ' + o[1] + '</option>';
+      }).join('');
+    });
+  }
+
+  // ---------- station / profile ----------
+  function renderStationList() {
+    var q = $('#stationSearch').value.trim().toLowerCase();
+    var list = $('#stationList');
+    var matches = state.stations.filter(function (s) { return !q || s.toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+    list.innerHTML = '';
+    matches.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = s;
+      b.addEventListener('click', function () { chooseStation(s, false); });
+      list.appendChild(b);
+    });
+    var other = document.createElement('button');
+    other.type = 'button'; other.className = 'other';
+    other.textContent = '➕ Other: type name · ផ្សេងទៀត';
+    other.addEventListener('click', function () { chooseStation('', true); });
+    list.appendChild(other);
+    list.hidden = false;
+  }
+  function chooseStation(name, isOther) {
+    state.station = name; state.stationIsOther = isOther;
+    $('#stationSearch').value = isOther ? 'Other · ផ្សេងទៀត' : name;
+    $('#stationOtherWrap').hidden = !isOther;
+    $('#stationList').hidden = true;
+    $('#stationSearch').classList.remove('invalid');
+    if (isOther) $('#stationOther').focus();
+    saveDraft();
+  }
+  function currentStation() {
+    if (state.stationIsOther) { var o = $('#stationOther').value.trim(); return o ? 'Other: ' + o : ''; }
+    return state.station;
+  }
+  function showProfile(p) {
+    state.profile = p;
+    var complete = p && p.station && p.name && p.phone;
+    $('#profileView').hidden = !complete;
+    $('#profileEdit').hidden = !!complete;
+    if (complete) {
+      $('#profileStation').textContent = p.station;
+      $('#profileWho').textContent = p.name + ' · ' + p.phone;
+    }
+    if (p) {
+      $('#dealerName').value = p.name || '';
+      $('#dealerPhone').value = p.phone || '';
+      if (p.station) {
+        var other = p.station.indexOf('Other: ') === 0;
+        state.station = other ? '' : p.station; state.stationIsOther = other;
+        $('#stationSearch').value = other ? 'Other · ផ្សេងទៀត' : p.station;
+        $('#stationOther').value = other ? p.station.slice(7) : '';
+        $('#stationOtherWrap').hidden = !other;
+      }
+    }
+  }
+  function currentDealer() {
+    if (!$('#profileEdit').hidden) {
+      return { name: $('#dealerName').value.trim(), phone: $('#dealerPhone').value.trim(), station: currentStation() };
+    }
+    return state.profile;
+  }
+
+  // ---------- barcode checks ----------
+  var dupTimer = null;
+  function onBarcodeInput(inputId, msgId) {
+    var input = $('#' + inputId);
+    var code = BC.normalizeBarcode(input.value);
+    var msg = $('#' + msgId);
+    input.classList.remove('invalid');
+    if (!code) { showMsg(msg, ''); return; }
+    if (!/^\d+$/.test(code)) { showMsg(msg, 'Digits only · លេខតែប៉ុណ្ណោះ', 'error'); return; }
+    if (code.length < 8) { showMsg(msg, ''); return; }
+    var lines = [];
+    var kind = 'ok';
+    var cd = BC.checkDigitOk(code);
+    if (code.length > 14) { lines.push('Too long (max 14 digits) · វែងពេក'); kind = 'error'; }
+    else if (cd === false) { lines.push('⚠️ Check digit looks wrong. Please re-scan or check the number. · លេខបាកូដហាក់ដូចជាខុស សូមពិនិត្យម្តងទៀត'); kind = 'warn'; }
+    else if (cd === true) lines.push('✓ Barcode format OK');
+    showMsg(msg, lines.join('\n'), kind);
+    if (kind !== 'error') scheduleDupCheck(code, msg, lines, kind);
+  }
+  function scheduleDupCheck(code, msg, baseLines, baseKind) {
+    clearTimeout(dupTimer);
+    if (!inTelegram) return;
+    dupTimer = setTimeout(function () {
+      api('checkBarcode', { code: code }).then(function (r) {
+        state.dupMatches[code] = r.matches || [];
+        if (r.matches && r.matches.length) {
+          var lines = baseLines.filter(function (l) { return l.indexOf('✓') !== 0; });
+          lines.push('⚠️ This barcode already exists · បាកូដនេះមានរួចហើយ:\n' + r.matches.map(function (m) { return '• ' + m; }).join('\n') +
+            '\nYou can still submit. · អ្នកនៅតែអាចដាក់ស្នើបាន');
+          showMsg(msg, lines.join('\n'), 'warn');
+        } else {
+          showMsg(msg, baseLines.join('\n'), baseKind);
+        }
+      }).catch(function () { /* duplicate check is best-effort */ });
+    }, 500);
+  }
+
+  // ---------- scanner ----------
+  var Scanner = { active: false, stream: null, timer: null, controls: null, target: null, audio: null };
+  var detectorPromise = null;
+  var zxingPromise = null;
+
+  function getDetector() {
+    if (!detectorPromise) {
+      detectorPromise = (function () {
+        if (!('BarcodeDetector' in window)) return Promise.resolve(null);
+        return window.BarcodeDetector.getSupportedFormats().then(function (supported) {
+          var want = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'].filter(function (f) { return supported.indexOf(f) >= 0; });
+          if (want.indexOf('ean_13') < 0) return null;
+          return new window.BarcodeDetector({ formats: want });
+        }).catch(function () { return null; });
+      })();
+    }
+    return detectorPromise;
+  }
+  function loadZXing() {
+    if (window.ZXingBrowser) return Promise.resolve(window.ZXingBrowser);
+    if (!zxingPromise) {
+      zxingPromise = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = CFG.ZXING_URL;
+        s.onload = function () { window.ZXingBrowser ? resolve(window.ZXingBrowser) : reject(new Error('Scanner library failed')); };
+        s.onerror = function () { zxingPromise = null; reject(new Error('Could not load scanner library. Check internet.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return zxingPromise;
+  }
+  function beep() {
+    try {
+      var ctx = Scanner.audio; if (!ctx) return;
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 1500; g.gain.value = 0.15;
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.12);
+    } catch (e) { /* no audio */ }
+  }
+  function fillBarcode(targetId, code) {
+    var input = $('#' + targetId);
+    input.value = code;
+    if (targetId === 'barcode') { $('#noBarcode').checked = false; input.disabled = false; }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function onScanned(code) {
+    if (!Scanner.active) return;
+    code = BC.normalizeBarcode(code);
+    if (!/^\d{8,14}$/.test(code)) return; // ignore partial / non-product codes, keep scanning
+    beep(); haptic('success');
+    var target = Scanner.target;
+    closeScanner();
+    fillBarcode(target, code);
+  }
+  function openScanner(targetId) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alertBox('Live camera is not available here. Use 🖼️ photo of barcode, or type it. · កាមេរ៉ាមិនដំណើរការ សូមថតរូបបាកូដ ឬវាយបញ្ចូល');
+      return;
+    }
+    try { Scanner.audio = Scanner.audio || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* ignore */ }
+    Scanner.target = targetId; Scanner.active = true;
+    $('#scanner').hidden = false;
+    var video = $('#scanVideo');
+    getDetector().then(function (detector) {
+      if (detector) {
+        return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false })
+          .then(function (stream) {
+            if (!Scanner.active) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+            Scanner.stream = stream; video.srcObject = stream;
+            return video.play().then(function () {
+              var tick = function () {
+                if (!Scanner.active) return;
+                var p = video.readyState >= 2 ? detector.detect(video) : Promise.resolve([]);
+                p.then(function (codes) {
+                  if (codes && codes.length) onScanned(codes[0].rawValue);
+                }).catch(function () { /* frame not ready */ }).then(function () {
+                  if (Scanner.active) Scanner.timer = setTimeout(tick, 150);
+                });
+              };
+              tick();
+            });
+          });
+      }
+      return loadZXing().then(function (ZX) {
+        var reader = new ZX.BrowserMultiFormatReader();
+        return reader.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, video, function (result) {
+          if (result) onScanned(result.getText());
+        }).then(function (controls) {
+          Scanner.controls = controls;
+          if (!Scanner.active) controls.stop();
+        });
+      });
+    }).catch(function (err) {
+      closeScanner();
+      alertBox('Camera error: ' + (err && err.message ? err.message : err) +
+        '\nUse 🖼️ photo of barcode, or type it. · សូមថតរូបបាកូដ ឬវាយបញ្ចូល');
+    });
+  }
+  function closeScanner() {
+    Scanner.active = false;
+    clearTimeout(Scanner.timer);
+    if (Scanner.controls) { try { Scanner.controls.stop(); } catch (e) { /* ignore */ } Scanner.controls = null; }
+    if (Scanner.stream) { Scanner.stream.getTracks().forEach(function (t) { t.stop(); }); Scanner.stream = null; }
+    var video = $('#scanVideo'); video.srcObject = null;
+    $('#scanner').hidden = true;
+  }
+
+  // Photo-of-barcode fallback
+  var photoScanTarget = 'barcode';
+  function decodeFromFile(file) {
+    busy(true, 'Reading barcode… · កំពុងអាន');
+    return getDetector().then(function (detector) {
+      if (detector && window.createImageBitmap) {
+        return createImageBitmap(file).then(function (bmp) { return detector.detect(bmp); }).then(function (codes) {
+          if (codes && codes.length) return codes[0].rawValue;
+          throw new Error('not found');
+        });
+      }
+      return loadZXing().then(function (ZX) {
+        var url = URL.createObjectURL(file);
+        var reader = new ZX.BrowserMultiFormatReader();
+        return reader.decodeFromImageUrl(url).then(function (r) { URL.revokeObjectURL(url); return r.getText(); },
+          function (e) { URL.revokeObjectURL(url); throw e; });
+      });
+    }).then(function (code) {
+      busy(false); haptic('success'); fillBarcode(photoScanTarget, BC.normalizeBarcode(code));
+    }).catch(function () {
+      busy(false); haptic('error');
+      alertBox('Could not read the barcode. Try a closer, sharper photo, or type the number. · មិនអាចអានបាកូដបាន សូមថតម្តងទៀត ឬវាយលេខ');
+    });
+  }
+
+  // ---------- product photos ----------
+  function compress(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var s = Math.min(1, CFG.PHOTO_MAX_SIDE / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * s); c.height = Math.round(h * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', CFG.PHOTO_QUALITY));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Cannot read image')); };
+      img.src = url;
+    });
+  }
+  function addPhotos(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    var room = CFG.MAX_PHOTOS - state.photos.length;
+    if (files.length > room) alertBox('Maximum ' + CFG.MAX_PHOTOS + ' photos · អតិបរមា ' + CFG.MAX_PHOTOS + ' រូប');
+    files = files.slice(0, Math.max(0, room));
+    if (!files.length) return;
+    busy(true, 'Preparing photos… · កំពុងរៀបចំរូបថត');
+    files.reduce(function (p, f) {
+      return p.then(function () { return compress(f).then(function (d) { state.photos.push(d); }); });
+    }, Promise.resolve()).catch(function () {
+      alertBox('One photo could not be read. · រូបថតមួយមិនអាចអានបាន');
+    }).then(function () { busy(false); renderPhotos(); });
+  }
+  // Live camera for product photos. Telegram's in-app browser often ignores
+  // capture="environment" and opens the file picker, so we use our own camera.
+  var PhotoCam = { stream: null };
+  function photoCamCount() {
+    $('#photoCamCount').textContent = state.photos.length + ' / ' + CFG.MAX_PHOTOS + ' photos · រូប';
+  }
+  function openPhotoCam() {
+    if (state.photos.length >= CFG.MAX_PHOTOS) {
+      alertBox('Maximum ' + CFG.MAX_PHOTOS + ' photos · អតិបរមា ' + CFG.MAX_PHOTOS + ' រូប');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#photoCamera').click(); return; }
+    $('#photoCam').hidden = false; photoCamCount();
+    var video = $('#photoCamVideo');
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+    }).then(function (stream) {
+      if ($('#photoCam').hidden) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      PhotoCam.stream = stream; video.srcObject = stream;
+      return video.play();
+    }).catch(function (err) {
+      closePhotoCam();
+      alertBox('Camera error: ' + (err && err.message ? err.message : err) +
+        '\nUse 🖼️ Gallery instead. · កាមេរ៉ាមិនដំណើរការ សូមប្រើវិចិត្រសាល');
+    });
+  }
+  function takePhoto() {
+    var video = $('#photoCamVideo');
+    var w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return; // camera not ready yet
+    var s = Math.min(1, CFG.PHOTO_MAX_SIDE / Math.max(w, h));
+    var c = document.createElement('canvas');
+    c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    state.photos.push(c.toDataURL('image/jpeg', CFG.PHOTO_QUALITY));
+    haptic('success');
+    video.classList.remove('cam-flash'); void video.offsetWidth; video.classList.add('cam-flash');
+    renderPhotos(); photoCamCount();
+    if (state.photos.length >= CFG.MAX_PHOTOS) closePhotoCam();
+  }
+  function closePhotoCam() {
+    if (PhotoCam.stream) { PhotoCam.stream.getTracks().forEach(function (t) { t.stop(); }); PhotoCam.stream = null; }
+    $('#photoCamVideo').srcObject = null;
+    $('#photoCam').hidden = true;
+  }
+  function renderPhotos() {
+    var grid = $('#photoGrid');
+    grid.innerHTML = '';
+    state.photos.forEach(function (d, i) {
+      var div = document.createElement('div'); div.className = 'ph';
+      var img = document.createElement('img'); img.src = d; img.alt = 'Photo ' + (i + 1);
+      var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'rm'; rm.textContent = '✕';
+      rm.addEventListener('click', function () { state.photos.splice(i, 1); renderPhotos(); });
+      var num = document.createElement('span'); num.className = 'num'; num.textContent = i + 1;
+      div.appendChild(img); div.appendChild(rm); div.appendChild(num);
+      grid.appendChild(div);
+    });
+  }
+
+  // ---------- draft (photos are not saved: too big for localStorage) ----------
+  function saveDraft() {
+    var d = { hasPack: hasPack(), barcode: $('#barcode').value, noBarcode: $('#noBarcode').checked,
+      dealerName: $('#dealerName').value, dealerPhone: $('#dealerPhone').value,
+      station: state.station, stationIsOther: state.stationIsOther, stationOther: $('#stationOther').value };
+    PRODUCT_FIELDS.forEach(function (n) { d[n] = field(n).value; });
+    lsSet(DRAFT_KEY, d);
+  }
+  function restoreDraft() {
+    var d = lsGet(DRAFT_KEY);
+    if (!d) return;
+    PRODUCT_FIELDS.forEach(function (n) { if (d[n] != null) field(n).value = d[n]; });
+    $('#barcode').value = d.barcode || '';
+    $('#noBarcode').checked = !!d.noBarcode; $('#barcode').disabled = !!d.noBarcode;
+    form.querySelector('input[name="hasPack"][value="' + (d.hasPack ? 'yes' : 'no') + '"]').checked = true;
+    $('#packFields').hidden = !d.hasPack;
+    if (!$('#profileEdit').hidden) {
+      if (d.dealerName) $('#dealerName').value = d.dealerName;
+      if (d.dealerPhone) $('#dealerPhone').value = d.dealerPhone;
+      if (d.station || d.stationIsOther) {
+        state.station = d.station || ''; state.stationIsOther = !!d.stationIsOther;
+        $('#stationSearch').value = d.stationIsOther ? 'Other · ផ្សេងទៀត' : d.station;
+        $('#stationOther').value = d.stationOther || '';
+        $('#stationOtherWrap').hidden = !d.stationIsOther;
+      }
+    }
+    if ($('#barcode').value) onBarcodeInput('barcode', 'barcodeMsg');
+  }
+  function resetProductForm() {
+    PRODUCT_FIELDS.forEach(function (n) { var el = field(n); el.value = el.tagName === 'SELECT' && n === 'currency' ? 'USD' : ''; });
+    $('#barcode').value = ''; $('#barcode').disabled = false; $('#noBarcode').checked = false;
+    form.querySelector('input[name="hasPack"][value="no"]').checked = true; $('#packFields').hidden = true;
+    showMsg($('#barcodeMsg'), ''); showMsg($('#packBarcodeMsg'), ''); showMsg($('#formError'), '');
+    state.photos = []; renderPhotos();
+    $$('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
+    lsDel(DRAFT_KEY);
+  }
+
+  // ---------- validation + submit ----------
+  function validate() {
+    var errors = [];
+    var bad = function (el, msg) { if (el) el.classList.add('invalid'); errors.push({ el: el, msg: msg }); };
+    $$('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
+
+    var dealer = currentDealer() || {};
+    if (!dealer.station) bad(state.stationIsOther ? $('#stationOther') : $('#stationSearch'), 'Choose your station · ជ្រើសរើសស្ថានីយ');
+    if (!dealer.name) bad($('#dealerName'), 'Enter your name · បញ្ចូលឈ្មោះ');
+    if (!dealer.phone || !/^[+\d][\d\s-]{5,}$/.test(dealer.phone)) bad($('#dealerPhone'), 'Enter a valid phone · បញ្ចូលលេខទូរស័ព្ទ');
+
+    var barcode = $('#noBarcode').checked ? 'NONE' : BC.normalizeBarcode($('#barcode').value);
+    if (!BC.barcodeFormatOk(barcode)) bad($('#barcode'), 'Barcode must be 8–14 digits, or tick "No barcode" · បាកូដត្រូវមាន ៨–១៤ ខ្ទង់');
+
+    if (!val('nameEn')) bad(field('nameEn'), 'Enter product name (English) · បញ្ចូលឈ្មោះផលិតផល');
+    if (!val('productType')) bad(field('productType'), 'Choose product type · ជ្រើសរើសប្រភេទ');
+    var cost = parseNum(val('costPrice')), sell = parseNum(val('sellPrice'));
+    if (!(cost > 0)) bad(field('costPrice'), 'Cost price must be a number above 0 · តម្លៃដើមត្រូវធំជាង ០');
+    if (!(sell > 0)) bad(field('sellPrice'), 'Selling price must be a number above 0 · តម្លៃលក់ត្រូវធំជាង ០');
+
+    var pack = null;
+    if (hasPack()) {
+      var units = val('unitsPerPack');
+      var packBarcode = BC.normalizeBarcode(val('packBarcode'));
+      var packSell = parseNum(val('packSellPrice'));
+      if (!val('packType')) bad(field('packType'), 'Choose pack type · ជ្រើសរើសប្រភេទកញ្ចប់');
+      if (!/^\d+$/.test(units) || parseInt(units, 10) <= 1) bad(field('unitsPerPack'), 'Units per pack must be a whole number above 1 · ចំនួនត្រូវធំជាង ១');
+      if (packBarcode && !/^\d{8,14}$/.test(packBarcode)) bad(field('packBarcode'), 'Pack barcode must be 8–14 digits · បាកូដកញ្ចប់ ៨–១៤ ខ្ទង់');
+      if (!(packSell > 0)) bad(field('packSellPrice'), 'Pack selling price must be a number above 0 · តម្លៃលក់កញ្ចប់ត្រូវធំជាង ០');
+      if (packBarcode && packBarcode === barcode) bad(field('packBarcode'), 'Pack barcode is the same as the unit barcode · បាកូដកញ្ចប់ដូចបាកូដឯកតា');
+      pack = { packType: val('packType'), unitsPerPack: parseInt(units, 10), packBarcode: packBarcode, packSellPrice: packSell };
+    }
+    if (state.photos.length < CFG.MIN_PHOTOS) errors.push({ el: $('#photoGrid'), msg: 'Add at least ' + CFG.MIN_PHOTOS + ' photo · បន្ថែមរូបថតយ៉ាងហោចណាស់ ' + CFG.MIN_PHOTOS });
+
+    return {
+      errors: errors,
+      dealer: dealer,
+      product: {
+        barcode: barcode, nameEn: val('nameEn'), nameKh: val('nameKh'), brand: val('brand'), size: val('size'),
+        productType: val('productType'), storage: val('storage'), supplierName: val('supplierName'), supplierPhone: val('supplierPhone'),
+        unitType: val('unitType'), currency: val('currency'), costPrice: cost, sellPrice: sell, hasPack: !!pack,
+        packType: pack ? pack.packType : '', unitsPerPack: pack ? pack.unitsPerPack : '', packBarcode: pack ? pack.packBarcode : '',
+        packSellPrice: pack ? pack.packSellPrice : '',
+      },
+    };
+  }
+
+  function submit() {
+    if (state.submitting) return;
+    var v = validate();
+    if (v.errors.length) {
+      showMsg($('#formError'), v.errors.map(function (e) { return '• ' + e.msg; }).join('\n'), 'error');
+      var first = v.errors[0].el; if (first && first.scrollIntoView) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      haptic('error');
+      return;
+    }
+    showMsg($('#formError'), '');
+    if (!inTelegram) { alertBox('Please open this form from the Telegram bot. · សូមបើកតាម Telegram bot'); return; }
+
+    var matches = state.dupMatches[v.product.barcode] || [];
+    var go = matches.length
+      ? confirmBox('This barcode already exists as:\n' + matches.join('\n') + '\n\nContinue? · បន្តទៀតទេ?')
+      : Promise.resolve(true);
+    go.then(function (ok) {
+      if (!ok) return;
+      state.submitting = true;
+      busy(true, 'Sending… · កំពុងផ្ញើ');
+      if (tg.MainButton) tg.MainButton.showProgress(false);
+      var photos = state.photos.map(function (d) { return d.slice(d.indexOf(',') + 1); });
+      return api('submit', { dealer: v.dealer, product: v.product, photos: photos }).then(function (r) {
+        lsSet(PROFILE_KEY, v.dealer);
+        showProfile(v.dealer);
+        resetProductForm();
+        haptic('success');
+        $('#doneId').textContent = '#' + r.id;
+        $('#doneNote').textContent = r.duplicate ? 'Note: barcode already existed — the team will check. · បាកូដមានរួចហើយ ក្រុមការងារនឹងពិនិត្យ' : '';
+        form.hidden = true; $('#doneScreen').hidden = false;
+        if (tg.MainButton) tg.MainButton.hide();
+        window.scrollTo(0, 0);
+      }).catch(function (err) {
+        haptic('error');
+        alertBox('Not sent: ' + err.message + '\nYour form is kept. Try again. · មិនទាន់ផ្ញើ សូមព្យាយាមម្តងទៀត');
+      }).then(function () {
+        state.submitting = false; busy(false);
+        if (tg.MainButton) tg.MainButton.hideProgress();
+      });
+    });
+  }
+
+  // ---------- wiring ----------
+  function init() {
+    fillSelects();
+    if (tg) {
+      tg.ready(); tg.expand();
+      if (tg.MainButton && inTelegram) {
+        tg.MainButton.setText('Submit · ដាក់ស្នើ');
+        tg.MainButton.onClick(submit);
+        tg.MainButton.show();
+      }
+    }
+    if (!inTelegram) {
+      $('#submitBtn').hidden = false;
+      var b = $('#banner'); b.hidden = false;
+      b.textContent = 'Preview mode: open this page from the Telegram bot to submit. · សូមបើកតាម Telegram bot ដើម្បីដាក់ស្នើ';
+    }
+    $('#submitBtn').addEventListener('click', submit);
+
+    // Station search
+    $('#stationSearch').addEventListener('focus', renderStationList);
+    $('#stationSearch').addEventListener('input', function () { state.station = ''; state.stationIsOther = false; $('#stationOtherWrap').hidden = true; renderStationList(); });
+    $('#profileEditBtn').addEventListener('click', function () { $('#profileView').hidden = true; $('#profileEdit').hidden = false; });
+
+    // Barcode
+    $('#barcode').addEventListener('input', function () { onBarcodeInput('barcode', 'barcodeMsg'); });
+    $('#packBarcode').addEventListener('input', function () { onBarcodeInput('packBarcode', 'packBarcodeMsg'); });
+    $('#noBarcode').addEventListener('change', function () {
+      $('#barcode').disabled = this.checked;
+      if (this.checked) { $('#barcode').value = ''; showMsg($('#barcodeMsg'), ''); }
+      saveDraft();
+    });
+    $$('[data-scan]').forEach(function (b) { b.addEventListener('click', function () { openScanner(b.getAttribute('data-scan')); }); });
+    $$('[data-scan-photo]').forEach(function (b) {
+      b.addEventListener('click', function () { photoScanTarget = b.getAttribute('data-scan-photo'); $('#barcodePhotoInput').click(); });
+    });
+    $('#barcodePhotoInput').addEventListener('change', function () { if (this.files[0]) decodeFromFile(this.files[0]); this.value = ''; });
+    $('#scanClose').addEventListener('click', closeScanner);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) return;
+      if (Scanner.active) closeScanner();
+      if (!$('#photoCam').hidden) closePhotoCam();
+    });
+
+    // Pack toggle
+    $$('input[name="hasPack"]').forEach(function (r) {
+      r.addEventListener('change', function () { $('#packFields').hidden = !hasPack(); saveDraft(); });
+    });
+
+    // Photos
+    $('#photoCameraBtn').addEventListener('click', openPhotoCam);
+    $('#photoCamShutter').addEventListener('click', takePhoto);
+    $('#photoCamClose').addEventListener('click', closePhotoCam);
+    ['#photoCamera', '#photoGallery'].forEach(function (id) {
+      $(id).addEventListener('change', function () { addPhotos(this.files); this.value = ''; });
+    });
+
+    // Draft autosave
+    form.addEventListener('input', saveDraft);
+    form.addEventListener('change', saveDraft);
+
+    // Done screen
+    $('#addAnotherBtn').addEventListener('click', function () {
+      $('#doneScreen').hidden = true; form.hidden = false;
+      if (tg && tg.MainButton && inTelegram) tg.MainButton.show();
+      window.scrollTo(0, 0);
+    });
+    $('#closeBtn').addEventListener('click', function () { if (inTelegram) tg.close(); else window.close(); });
+
+    // Profile: local copy first (instant), then the server copy (source of truth)
+    showProfile(lsGet(PROFILE_KEY));
+    restoreDraft();
+    if (inTelegram) {
+      api('profile').then(function (r) {
+        state.stations = r.stations || [];
+        if (r.dealer && r.dealer.station) { lsSet(PROFILE_KEY, r.dealer); showProfile(r.dealer); }
+        if (r.dealer && r.dealer.canSubmit === false) {
+          var b = $('#banner'); b.hidden = false;
+          b.textContent = r.dealer.access === 'Blocked'
+            ? 'Your account cannot send requests. Please contact the product team. · គណនីរបស់អ្នកមិនអាចផ្ញើសំណើបានទេ'
+            : 'Your account is waiting for approval. You can fill the form, but sending may be refused. · គណនីរបស់អ្នកកំពុងរង់ចាំការអនុម័ត';
+        }
+      }).catch(function (err) {
+        var b = $('#banner'); b.hidden = false;
+        b.textContent = 'Could not reach the server: ' + err.message;
+      });
+    }
+  }
+
+  init();
+})();
