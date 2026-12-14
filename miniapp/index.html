@@ -14,6 +14,10 @@
 
   <main id="formScreen">
     <button type="button" class="btn secondary block my-btn" data-open-my>📋 My requests · សំណើរបស់ខ្ញុំ</button>
+    <div id="formInfo" class="msg form-info" hidden>
+      <span id="formInfoText"></span>
+      <button type="button" class="link" id="formInfoClose"></button>
+    </div>
 
     <!-- 0. New product or update an existing one -->
     <section class="card">
@@ -57,7 +61,7 @@
         </label>
         <datalist id="positionList">
           <option value="Dealer / Owner"><option value="Station manager"><option value="Shop supervisor">
-          <option value="Shop staff"><option value="Cashier">
+          <option value="Shop staff">
         </datalist>
         <label class="field">
           <span>Phone · លេខទូរស័ព្ទ <b class="req">*</b></span>
@@ -183,6 +187,7 @@
     <section class="card">
       <h2>Photos · រូបថត <b class="req">*</b></h2>
       <p class="muted small">Front, back, barcode, invoice from Supplier/Vendor · មុខ ក្រោយ បាកូដ វិក្កយបត្រពីអ្នកផ្គត់ផ្គង់/អ្នកលក់</p>
+      <p id="editPhotoNote" class="msg ok" hidden></p>
       <div id="photoGrid" class="photo-grid"></div>
       <div class="row-gap">
         <button type="button" id="photoCameraBtn" class="btn secondary">📷 Camera · កាមេរ៉ា</button>
