@@ -11,9 +11,10 @@
   var PROFILE_KEY = 'pr_profile_v1';
   var PRODUCT_FIELDS = ['nameEn', 'nameKh', 'brand', 'size', 'productType', 'storage', 'supplierName',
     'unitType', 'currency', 'costPrice', 'sellPrice', 'packType', 'unitsPerPack', 'packBarcode', 'packSellPrice',
-    'pack2Type', 'pack2Units', 'pack2Barcode', 'pack2SellPrice'];
+    'pack2Type', 'pack2Units', 'pack2Barcode', 'pack2SellPrice', 'currentPrice', 'packCurrentPrice', 'pack2CurrentPrice'];
   // Fields hidden (and not sent) in Price update mode
-  var NEW_ONLY_FIELDS = ['nameKh', 'brand', 'size', 'productType', 'storage', 'unitType'];
+  var NEW_ONLY_FIELDS = ['nameKh', 'brand', 'size', 'productType', 'storage'];
+  var UPDATE_ONLY_FIELDS = ['currentPrice', 'packCurrentPrice', 'pack2CurrentPrice'];
 
   var $ = function (sel) { return document.querySelector(sel); };
   var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
@@ -21,6 +22,7 @@
 
   var state = {
     stations: [],
+    vendors: [],
     station: '',        // chosen station from the list
     stationIsOther: false,
     profile: null,      // {name, phone, station}
@@ -102,6 +104,52 @@
     if (isOther) $('#stationOther').focus();
     saveDraft();
   }
+  // ---------- vendor picker (same idea as the station list) ----------
+  var NEW_VENDOR_LABEL = '➕ New vendor · អ្នកលក់ថ្មី';
+  function setVendorValue() {
+    var other = !$('#vendorOtherWrap').hidden;
+    var o = $('#vendorOther').value.trim();
+    field('supplierName').value = other ? (o ? 'Other: ' + o : '') : (state.vendorChosen || '');
+  }
+  function renderVendorList() {
+    var q = $('#vendorSearch').value.trim().toLowerCase();
+    var list = $('#vendorList');
+    var matches = state.vendors.filter(function (v) { return !q || v.toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+    list.innerHTML = '';
+    matches.forEach(function (v) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = v;
+      b.addEventListener('click', function () { chooseVendor(v, false); });
+      list.appendChild(b);
+    });
+    var other = document.createElement('button');
+    other.type = 'button'; other.className = 'other';
+    other.textContent = NEW_VENDOR_LABEL + ': type name · វាយឈ្មោះ';
+    other.addEventListener('click', function () { chooseVendor('', true); });
+    list.appendChild(other);
+    list.hidden = false;
+  }
+  function chooseVendor(name, isOther) {
+    state.vendorChosen = isOther ? '' : name;
+    $('#vendorSearch').value = isOther ? NEW_VENDOR_LABEL : name;
+    $('#vendorOtherWrap').hidden = !isOther;
+    $('#vendorList').hidden = true;
+    $('#vendorSearch').classList.remove('invalid');
+    setVendorValue();
+    if (isOther) $('#vendorOther').focus();
+    saveDraft();
+  }
+  /** Shows a saved value ("NAME" or "Other: NAME") in the picker. */
+  function showVendor(value) {
+    value = value || '';
+    var other = value.indexOf('Other: ') === 0;
+    state.vendorChosen = other ? '' : value;
+    $('#vendorSearch').value = other ? NEW_VENDOR_LABEL : value;
+    $('#vendorOther').value = other ? value.slice(7) : '';
+    $('#vendorOtherWrap').hidden = !other;
+    field('supplierName').value = value;
+  }
+
   function currentStation() {
     if (state.stationIsOther) { var o = $('#stationOther').value.trim(); return o ? 'Other: ' + o : ''; }
     return state.station;
@@ -421,6 +469,7 @@
     form.querySelector('input[name="hasPack"][value="' + (d.hasPack ? 'yes' : 'no') + '"]').checked = true;
     $('#packFields').hidden = !d.hasPack;
     showPack2(!!d.hasPack2);
+    showVendor(d.supplierName);
     field('currency').value = 'USD';
     if (!field('unitType').value) field('unitType').value = 'Unit';
     form.querySelector('input[name="reqType"][value="' + (d.reqType === 'Update' ? 'Update' : 'New') + '"]').checked = true;
@@ -440,7 +489,7 @@
   function resetProductForm() {
     PRODUCT_FIELDS.forEach(function (n) { field(n).value = n === 'currency' ? 'USD' : n === 'unitType' ? 'Unit' : ''; });
     $('#barcode').value = ''; $('#barcode').disabled = false; $('#noBarcode').checked = false;
-    form.querySelector('input[name="hasPack"][value="no"]').checked = true; $('#packFields').hidden = true; showPack2(false);
+    form.querySelector('input[name="hasPack"][value="no"]').checked = true; $('#packFields').hidden = true; showPack2(false); showVendor('');
     showMsg($('#barcodeMsg'), ''); showMsg($('#packBarcodeMsg'), ''); showMsg($('#pack2BarcodeMsg'), ''); showMsg($('#formError'), '');
     state.photos = []; renderPhotos();
     $$('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
@@ -464,6 +513,13 @@
     if (!BC.barcodeFormatOk(barcode)) bad($('#barcode'), 'Barcode must be 8–14 digits, or tick "No barcode" · បាកូដត្រូវមាន ៨–១៤ ខ្ទង់');
 
     if (!val('nameEn')) bad(field('nameEn'), 'Enter product name (English) · បញ្ចូលឈ្មោះផលិតផល');
+    if (!val('supplierName')) bad($('#vendorOtherWrap').hidden ? $('#vendorSearch') : $('#vendorOther'),
+      'Choose the Supplier/Vendor (or New vendor, or WHOLESALE) · ជ្រើសរើសអ្នកផ្គត់ផ្គង់/អ្នកលក់');
+    var current = upd ? (val('currentPrice') === '' ? '' : parseNum(val('currentPrice'))) : '';
+    if (upd && !(current > 0)) bad(field('currentPrice'), 'Enter the current selling price · បញ្ចូលតម្លៃលក់បច្ចុប្បន្ន');
+    ['packCurrentPrice', 'pack2CurrentPrice'].forEach(function (n) {
+      if (upd && val(n) !== '' && !(parseNum(val(n)) > 0)) bad(field(n), 'Current Pack/Carton price must be a number above 0 · តម្លៃបច្ចុប្បន្នត្រូវធំជាង ០');
+    });
     var cost = upd && val('costPrice') === '' ? '' : parseNum(val('costPrice'));
     var sell = val('sellPrice') === '' ? '' : parseNum(val('sellPrice'));
     if (cost !== '' && !(cost > 0)) bad(field('costPrice'), 'Cost price must be a number above 0 · តម្លៃដើមត្រូវធំជាង ០');
@@ -494,7 +550,7 @@
         bad(field('costPrice'), 'Enter the new cost or selling price · សូមបញ្ចូលតម្លៃដើម ឬតម្លៃលក់ថ្មី');
       }
     }
-    if (!upd && state.photos.length < CFG.MIN_PHOTOS) errors.push({ el: $('#photoGrid'), msg: 'Add at least ' + CFG.MIN_PHOTOS + ' photo · បន្ថែមរូបថតយ៉ាងហោចណាស់ ' + CFG.MIN_PHOTOS });
+    if (state.photos.length < CFG.MIN_PHOTOS) errors.push({ el: $('#photoGrid'), msg: 'Add at least ' + CFG.MIN_PHOTOS + ' photo · បន្ថែមរូបថតយ៉ាងហោចណាស់ ' + CFG.MIN_PHOTOS });
 
     var out = {
       errors: errors,
@@ -508,9 +564,10 @@
         packSellPrice: pack ? pack.packSellPrice : '',
         hasPack2: !!pack2, pack2Type: pack2 ? pack2.packType : '', pack2Units: pack2 ? pack2.unitsPerPack : '',
         pack2Barcode: pack2 ? pack2.packBarcode : '', pack2SellPrice: pack2 ? pack2.packSellPrice : '',
+        currentPrice: current, packCurrentPrice: pack ? val('packCurrentPrice') : '', pack2CurrentPrice: pack2 ? val('pack2CurrentPrice') : '',
       },
     };
-    if (upd) NEW_ONLY_FIELDS.forEach(function (n) { out.product[n] = ''; });
+    (upd ? NEW_ONLY_FIELDS : UPDATE_ONLY_FIELDS).forEach(function (n) { out.product[n] = ''; });
     return out;
   }
 
@@ -536,7 +593,7 @@
       state.submitting = true;
       busy(true, 'Sending… · កំពុងផ្ញើ');
       if (tg.MainButton) tg.MainButton.showProgress(false);
-      var photos = upd ? [] : state.photos.map(function (d) { return d.slice(d.indexOf(',') + 1); });
+      var photos = state.photos.map(function (d) { return d.slice(d.indexOf(',') + 1); });
       return api('submit', { dealer: v.dealer, product: v.product, photos: photos }).then(function (r) {
         lsSet(PROFILE_KEY, v.dealer);
         showProfile(v.dealer);
@@ -631,6 +688,11 @@
 
     // Station search
     $('#stationSearch').addEventListener('focus', renderStationList);
+    $('#vendorSearch').addEventListener('focus', renderVendorList);
+    $('#vendorSearch').addEventListener('input', function () {
+      state.vendorChosen = ''; $('#vendorOtherWrap').hidden = true; setVendorValue(); renderVendorList();
+    });
+    $('#vendorOther').addEventListener('input', function () { setVendorValue(); saveDraft(); });
     $('#stationSearch').addEventListener('input', function () { state.station = ''; state.stationIsOther = false; $('#stationOtherWrap').hidden = true; renderStationList(); });
     $('#profileEditBtn').addEventListener('click', function () { $('#profileView').hidden = true; $('#profileEdit').hidden = false; });
 
@@ -699,6 +761,7 @@
     if (inTelegram) {
       api('profile').then(function (r) {
         state.stations = r.stations || [];
+        state.vendors = r.vendors || [];
         if (r.dealer && r.dealer.station) { lsSet(PROFILE_KEY, r.dealer); showProfile(r.dealer); }
         if (r.dealer && r.dealer.canSubmit === false) {
           var b = $('#banner'); b.hidden = false;
