@@ -21,7 +21,7 @@
         <label><input type="radio" name="reqType" value="New" checked> ➕ New product · ផលិតផលថ្មី</label>
         <label><input type="radio" name="reqType" value="Update"> 💲 Price update · កែប្រែតម្លៃ</label>
       </div>
-      <p class="muted small only-update">Scan the product barcode, enter the product name and supplier, then the new price. · ស្កេនបាកូដផលិតផល បញ្ចូលឈ្មោះផលិតផល និងអ្នកផ្គត់ផ្គង់ រួចបញ្ចូលតម្លៃថ្មី</p>
+      <p class="muted small only-update">Scan the product barcode, enter the product name and Supplier/Vendor, then the new price. · ស្កេនបាកូដផលិតផល បញ្ចូលឈ្មោះផលិតផល និងអ្នកផ្គត់ផ្គង់/អ្នកលក់ រួចបញ្ចូលតម្លៃថ្មី</p>
     </section>
     <!-- 1. Station + dealer -->
     <section class="card" id="profileCard">
@@ -52,6 +52,14 @@
           <input id="dealerName" type="text" maxlength="80" autocomplete="name">
         </label>
         <label class="field">
+          <span>Your position · តួនាទីរបស់អ្នក <b class="req">*</b></span>
+          <input id="dealerPosition" type="text" maxlength="60" list="positionList" placeholder="e.g. Dealer, Station manager · ឧ. ម្ចាស់ស្ថានីយ">
+        </label>
+        <datalist id="positionList">
+          <option value="Dealer / Owner"><option value="Station manager"><option value="Shop supervisor">
+          <option value="Shop staff"><option value="Cashier">
+        </datalist>
+        <label class="field">
           <span>Phone · លេខទូរស័ព្ទ <b class="req">*</b></span>
           <input id="dealerPhone" type="tel" maxlength="20" autocomplete="tel" inputmode="tel">
         </label>
@@ -60,20 +68,20 @@
 
     <!-- 2. Barcode -->
     <section class="card">
-      <h2>Barcode · បាកូដ</h2>
+      <h2>Barcode · បាកូដ <b class="req">*</b></h2>
       <div class="barcode-row">
         <input id="barcode" name="barcode" type="text" inputmode="numeric" maxlength="14" placeholder="8–14 digits · ខ្ទង់" autocomplete="off">
         <button type="button" class="icon-btn" data-scan="barcode" title="Scan">📷</button>
         <button type="button" class="icon-btn" data-scan-photo="barcode" title="Photo of barcode">🖼️</button>
       </div>
-      <p class="muted small">📷 Scan with camera · ស្កេនដោយកាមេរ៉ា &nbsp; 🖼️ Take photo of barcode · ថតរូបបាកូដ</p>
+      <p class="muted small">📷 Scan with camera · ស្កេនដោយកាមេរ៉ា &nbsp; 🖼️ Take photo of barcode · ថតរូបបាកូដ<br>Enter the barcode, or tick "No barcode". · បញ្ចូលបាកូដ ឬធីក "គ្មានបាកូដ"</p>
       <label class="check"><input type="checkbox" id="noBarcode" name="noBarcode"> No barcode · គ្មានបាកូដ</label>
       <div id="barcodeMsg" class="msg" hidden></div>
     </section>
 
     <!-- 3. Product details -->
     <section class="card">
-      <h2>Product · ផលិតផល</h2>
+      <h2>Product details · ព័ត៌មានលម្អិតផលិតផល</h2>
       <label class="field"><span>Product name (English) · ឈ្មោះផលិតផល (អង់គ្លេស) <b class="req">*</b></span>
         <input name="nameEn" type="text" maxlength="120"></label>
       <label class="field only-new"><span>Product name (Khmer) · ឈ្មោះផលិតផល (ខ្មែរ)</span>
@@ -88,60 +96,79 @@
         <label class="field"><span>Storage · ការរក្សាទុក</span>
           <select name="storage" data-options="STORAGE_TYPES"></select></label>
       </div>
-      <div class="grid2">
-        <label class="field"><span>Supplier name · អ្នកផ្គត់ផ្គង់</span><input name="supplierName" type="text" maxlength="80"></label>
-        <label class="field only-new"><span>Supplier phone · ទូរស័ព្ទអ្នកផ្គត់ផ្គង់</span><input name="supplierPhone" type="tel" maxlength="20" inputmode="tel"></label>
-      </div>
+      <label class="field"><span>Supplier/Vendor name · ឈ្មោះអ្នកផ្គត់ផ្គង់/អ្នកលក់</span><input name="supplierName" type="text" maxlength="80"></label>
     </section>
 
     <!-- 4. Unit and price -->
     <section class="card">
       <h2>Unit &amp; price · ឯកតា និងតម្លៃ</h2>
+      <label class="field only-new"><span>Sold by · លក់ជា <b class="req">*</b></span>
+        <select name="unitType" data-options="UNIT_TYPES" data-no-blank></select></label>
+      <input type="hidden" name="currency" value="USD">
+      <p class="muted small">All prices in US dollars ($) · តម្លៃទាំងអស់ជាដុល្លារ ($)</p>
       <div class="grid2">
-        <label class="field only-new"><span>Unit · ឯកតា</span>
-          <select name="unitType" data-options="UNIT_TYPES"></select></label>
-        <label class="field"><span>Currency · រូបិយប័ណ្ណ <b class="req">*</b></span>
-          <select name="currency"><option value="USD">USD $</option><option value="KHR">KHR ៛</option></select></label>
-      </div>
-      <div class="grid2">
-        <label class="field"><span>Cost price · តម្លៃដើម <b class="req only-new">*</b></span>
+        <label class="field"><span>Cost price ($) · តម្លៃដើម <b class="req only-new">*</b></span>
           <input name="costPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
-        <label class="field"><span>Requested selling price incl. VAT · តម្លៃលក់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+        <label class="field"><span>Requested selling price incl. VAT ($) · តម្លៃលក់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="sellPrice" type="text" inputmode="decimal" placeholder="0.00"></label>
       </div>
     </section>
 
     <!-- 5. Pack / carton -->
     <section class="card">
-      <h2>Pack / carton? · មានកញ្ចប់ ឬកេស?</h2>
+      <h2>Pack / Carton? · មានកញ្ចប់ ឬកេស?</h2>
       <div class="seg">
         <label><input type="radio" name="hasPack" value="no" checked> No · គ្មាន</label>
         <label><input type="radio" name="hasPack" value="yes"> Yes · មាន</label>
       </div>
       <div id="packFields" hidden>
         <div class="grid2">
-          <label class="field"><span>Pack type · ប្រភេទកញ្ចប់ <b class="req">*</b></span>
+          <label class="field"><span>Pack/Carton · កញ្ចប់/កេស <b class="req">*</b></span>
             <select name="packType" data-options="PACK_TYPES"></select></label>
-          <label class="field"><span>Units per pack · ចំនួនឯកតាក្នុងមួយកញ្ចប់ <b class="req">*</b></span>
+          <label class="field"><span>Units per Pack/Carton · ចំនួនឯកតាក្នុងមួយកញ្ចប់/កេស <b class="req">*</b></span>
             <input name="unitsPerPack" type="text" inputmode="numeric" placeholder="24"></label>
         </div>
-        <p class="muted small">Inner Pack = a smaller pack inside the pack/carton, with units inside it. · កញ្ចប់តូចខាងក្នុង = កញ្ចប់តូចនៅក្នុងកញ្ចប់ ឬកេស ដែលមានឯកតានៅខាងក្នុង</p>
-        <label class="field"><span>Pack barcode · បាកូដកញ្ចប់</span></label>
+        <p class="muted small">Count single units inside (carton of 24 bottles = 24). · រាប់ឯកតាតែមួយៗនៅខាងក្នុង (កេស ២៤ដប = ២៤)</p>
+        <label class="field"><span>Pack/Carton barcode · បាកូដកញ្ចប់/កេស</span></label>
         <div class="barcode-row">
           <input name="packBarcode" id="packBarcode" type="text" inputmode="numeric" maxlength="14" autocomplete="off">
           <button type="button" class="icon-btn" data-scan="packBarcode">📷</button>
           <button type="button" class="icon-btn" data-scan-photo="packBarcode">🖼️</button>
         </div>
         <div id="packBarcodeMsg" class="msg" hidden></div>
-        <label class="field"><span>Requested pack selling price incl. VAT · តម្លៃលក់កញ្ចប់ដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+        <label class="field"><span>Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
           <input name="packSellPrice" type="text" inputmode="decimal"></label>
+
+        <!-- Second UM (e.g. Unit → Pack → Carton) -->
+        <div id="pack2Wrap" class="pack2" hidden>
+          <div class="row-between">
+            <h2>2nd Pack/Carton · កញ្ចប់/កេសទី ២</h2>
+            <button type="button" class="link" id="pack2Remove">✕ Remove · លុប</button>
+          </div>
+          <div class="grid2">
+            <label class="field"><span>Pack/Carton · កញ្ចប់/កេស <b class="req">*</b></span>
+              <select name="pack2Type" data-options="PACK_TYPES"></select></label>
+            <label class="field"><span>Units per Pack/Carton · ចំនួនឯកតាក្នុងមួយកញ្ចប់/កេស <b class="req">*</b></span>
+              <input name="pack2Units" type="text" inputmode="numeric" placeholder="48"></label>
+          </div>
+          <label class="field"><span>Pack/Carton barcode · បាកូដកញ្ចប់/កេស</span></label>
+          <div class="barcode-row">
+            <input name="pack2Barcode" id="pack2Barcode" type="text" inputmode="numeric" maxlength="14" autocomplete="off">
+            <button type="button" class="icon-btn" data-scan="pack2Barcode">📷</button>
+            <button type="button" class="icon-btn" data-scan-photo="pack2Barcode">🖼️</button>
+          </div>
+          <div id="pack2BarcodeMsg" class="msg" hidden></div>
+          <label class="field"><span>Requested Pack/Carton selling price incl. VAT ($) · តម្លៃលក់កញ្ចប់/កេសដែលស្នើ (រួមអាករ) <i class="muted">optional · មិនចាំបាច់</i></span>
+            <input name="pack2SellPrice" type="text" inputmode="decimal"></label>
+        </div>
+        <button type="button" class="btn secondary block" id="pack2Add">➕ Add another Pack/Carton · បន្ថែមកញ្ចប់/កេសមួយទៀត</button>
       </div>
     </section>
 
     <!-- 6. Photos (new products only) -->
     <section class="card only-new">
       <h2>Photos · រូបថត <b class="req only-new">*</b></h2>
-      <p class="muted small">Front, back, barcode, label, carton · មុខ ក្រោយ បាកូដ ស្លាក កេស</p>
+      <p class="muted small">Front, back, barcode, invoice from Supplier/Vendor · មុខ ក្រោយ បាកូដ វិក្កយបត្រពីអ្នកផ្គត់ផ្គង់/អ្នកលក់</p>
       <div id="photoGrid" class="photo-grid"></div>
       <div class="row-gap">
         <button type="button" id="photoCameraBtn" class="btn secondary">📷 Camera · កាមេរ៉ា</button>
