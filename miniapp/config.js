@@ -1,7 +1,7 @@
 /* Mini App settings. Nothing secret goes here — this file is public on GitHub Pages. */
 window.APP_CONFIG = {
   // Paste the Apps Script web app URL (ends in /exec) after you deploy it. See SETUP.md step 5.
-  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbwohl0OvF5oq5Yc63Njb6YndBxufEUBg0Uz_K0L9fy8cEmYg7hBoaKJaZpP4JqeIqXt/exec',
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyJj4rCSYIbqfndUVi3n73Aotg3-nTKX0sMR5_EA1LSBppplMmHXlD6pF4c2gWUZywF/exec',
 
   MIN_PHOTOS: 1,          // Open decision #9 (proposed: minimum 1)
   MAX_PHOTOS: 5,
